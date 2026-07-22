@@ -457,31 +457,34 @@ logger.info(f"Signal variants: {list(signal_variants.keys())}")
 
 
 # %% Define PCA subspaces
+# %% Define PCA subspaces matching state_space_analysis.py exactly
 subspace_defs = [
     {
         "name": "Navigation",
-        "t_before": 0, "t_after": 3000,
+        "t_fit_before": 0, "t_fit_after": 3000,
+        "t_proj_before": 0, "t_proj_after": 3000,
         "align": "start_time",
+        "pcs": [0, 1, 3],
+        "dot_bins": 0,
+        "elev": 90, "azim": 67.52,
     },
     {
         "name": "Pre-move",
-        "t_before": 800, "t_after": 200,
+        "t_fit_before": 1000, "t_fit_after": 400,
+        "t_proj_before": 1000, "t_proj_after": 1500,
         "align": "start_time",
+        "pcs": [0, 1, 3],
+        "dot_bins": 100,  # 1000ms into trajectory = t=0
+        "elev": 20, "azim": 150,
     },
     {
         "name": "Outcome",
-        "t_before": 0, "t_after": 1000,
+        "t_fit_before": 0, "t_fit_after": 1000,
+        "t_proj_before": 0, "t_proj_after": 3000,
         "align": "poke_in_ts",
-    },
-    {
-        "name": "Reward_Pre-move",
-        "t_before": 5000, "t_after": 2500,
-        "align": "start_time",
-    },
-    {
-        "name": "Reward_Outcome",
-        "t_before": 0, "t_after": 3000,
-        "align": "poke_in_ts",
+        "pcs": [0, 1, 3],
+        "dot_bins": 0,
+        "elev": 20, "azim": 150,
     },
 ]
 
@@ -507,39 +510,54 @@ for ss_def in subspace_defs:
         "lfads_rates": "LFADS inferred rates\n(trained at xcorr ≤ 0.1)",
     }
 
+    pcs = ss_def["pcs"]
+    dot_idx = ss_def["dot_bins"]
+
     for vi, (var_key, var_arr) in enumerate(signal_variants.items()):
         ax = fig.add_subplot(1, n_variants, vi + 1, projection="3d")
 
-        # Extract condition-averaged data for this variant
-        cond_data = grab_data_for_PC_space(
+        # 1. Fit PCA on fitting window data
+        fit_data = grab_data_for_PC_space(
             var_arr, merged_time[:var_arr.shape[0]],
-            time_before_ms=ss_def["t_before"],
-            time_after_ms=ss_def["t_after"],
+            time_before_ms=ss_def["t_fit_before"],
+            time_after_ms=ss_def["t_fit_after"],
             align_point=ss_def["align"],
         )
-
-        # Fit an independent PCA+scaler for THIS variant
-        pca_input = cond_data.reshape(-1, cond_data.shape[2])
+        pca_input = fit_data.reshape(-1, fit_data.shape[2])
         valid = ~np.isnan(pca_input).any(axis=1)
         pca_input_v = pca_input[valid]
         scaler_v = CustomScaler(PC_PAD)
         scaled_v = scaler_v.fit_transform(pca_input_v)
-        pca_v = PCA(n_components=3)
+        pca_v = PCA(n_components=5)
         pca_v.fit(scaled_v)
 
+        # 2. Extract trajectory data to project
+        proj_data = grab_data_for_PC_space(
+            var_arr, merged_time[:var_arr.shape[0]],
+            time_before_ms=ss_def["t_proj_before"],
+            time_after_ms=ss_def["t_proj_after"],
+            align_point=ss_def["align"],
+        )
+
         for ci, cond in enumerate(pre_switch_conditions):
-            traj = cond_data[ci]
+            traj = proj_data[ci]
             if np.any(np.isnan(traj)):
                 continue
             proj = pca_v.transform(scaler_v.transform(traj)).T
             col = cmap_arr[ci]
-            ax.plot(proj[0], proj[1], proj[2], color=col, lw=1.2, alpha=0.8)
-            ax.scatter(proj[0, 0], proj[1, 0], proj[2, 0],
-                       color=col, s=20, edgecolor="k", linewidth=0.5, zorder=5)
+            
+            # Plot projected PCs (PC1, PC2, PC4 via pcs=[0, 1, 3])
+            # Match state_space_analysis Z-axis negation: -1 * projected[pcs[2]]
+            ax.plot(proj[pcs[0]], proj[pcs[1]], -1 * proj[pcs[2]], color=col, lw=1.2, alpha=0.8)
+            
+            if dot_idx < proj.shape[1]:
+                ax.scatter(proj[pcs[0], dot_idx], proj[pcs[1], dot_idx], -1 * proj[pcs[2], dot_idx],
+                           color=col, s=25, edgecolor="k", linewidth=0.8, zorder=5)
 
-        ax.set_xlabel("PC1", fontsize=9)
-        ax.set_ylabel("PC2", fontsize=9)
-        ax.set_zlabel("PC3", fontsize=9)
+        ax.set_xlabel(f"PC{pcs[0]+1}", fontsize=9)
+        ax.set_ylabel(f"PC{pcs[1]+1}", fontsize=9)
+        ax.set_zlabel(f"PC{pcs[2]+1}", fontsize=9)
+        ax.view_init(elev=ss_def.get("elev", 20), azim=ss_def.get("azim", 150))
         ax.set_title(variant_labels.get(var_key, var_key), fontsize=10)
         ax.tick_params(labelsize=7)
 
@@ -668,6 +686,133 @@ fig.suptitle("Spike Trains for 10 Unit Pairs (5 ~0.1 Correlation, 5 Highest Corr
 fig.tight_layout()
 save_fig(fig, "04b_correlated_rasters")
 plt.close(fig)
+
+
+# ============================================================
+# SECTION 5 — Single-Trial & Condition-Averaged Signal Validation (pcolor)
+# ============================================================
+logger.info("Section 5: Single-Trial & Condition-Averaged Signal Validation (pcolor)")
+
+# Sort neurons by overall mean firing rate for cleaner pcolor visualization
+mean_rates = dataset.data["spikes"].values.mean(axis=0)
+neuron_order = np.argsort(mean_rates)[::-1]  # highest firing rates at top
+
+def extract_trial_data(signal_name, align_col, time_before_ms, time_after_ms, trial_mask=None):
+    """Extract 3D tensor (n_trials, n_bins, n_channels) aligned to an event."""
+    trial_df = dataset.trial_info if trial_mask is None else dataset.trial_info[trial_mask]
+    
+    if signal_name == "spikes_smooth_100":
+        if "spikes_smooth_100" in dataset.data.columns.levels[0]:
+            sig_vals = dataset.data["spikes_smooth_100"].values
+        else:
+            sig_vals = orig_smooth
+    else:
+        sig_vals = dataset.data[signal_name].values
+        
+    pre_td = np.timedelta64(pd.Timedelta(time_before_ms, unit="ms"), "ns")
+    post_td = np.timedelta64(pd.Timedelta(time_after_ms, unit="ms"), "ns")
+    num_bins = int((time_after_ms + time_before_ms) / BIN_SIZE + 1)
+    
+    trials_data = []
+    valid_trials = []
+    
+    for idx, row in trial_df.iterrows():
+        at = np.timedelta64(row[align_col], "ns")
+        si = np.searchsorted(merged_time, at - pre_td, side="left")
+        ei = np.searchsorted(merged_time, at + post_td, side="left") + 1
+        sl = sig_vals[si:ei]
+        if sl.shape[0] == num_bins:
+            trials_data.append(sl[:, neuron_order])
+            valid_trials.append(idx)
+            
+    return np.array(trials_data), valid_trials
+
+# Alignment configs
+alignments = [
+    {
+        "name": "Poke-In Alignment (-500ms to +1500ms)",
+        "col": "poke_in_ts",
+        "before": 500,
+        "after": 1500,
+        "mask": None,
+        "file_prefix": "05a_poke_in",
+    },
+    {
+        "name": "Reward Administration (-500ms to +2500ms)",
+        "col": "poke_in_ts",
+        "before": 500,
+        "after": 2500,
+        "mask": dataset.trial_info["Reward"] == 1,
+        "file_prefix": "05b_reward",
+    },
+]
+
+signal_types = [
+    ("spikes", "Raw Binned Spikes (10ms)", "bone_r", 0, 1),
+    ("spikes_smooth_100", "Gaussian Smoothed Spikes (100ms)", "viridis", None, None),
+    ("lfads_rates", "LFADS Inferred Rates (raw)", "viridis", None, None),
+    ("lfads_rates_smooth_50", "LFADS Inferred Rates (50ms smooth)", "viridis", None, None),
+]
+
+for align in alignments:
+    logger.info(f"  Generating pcolor validation for {align['name']}...")
+    
+    # 1. Single-Trial Comparison (Plot 3 representative trials)
+    _, valid_trial_indices = extract_trial_data("spikes", align["col"], align["before"], align["after"], align["mask"])
+    if len(valid_trial_indices) >= 3:
+        sample_trial_indices = [valid_trial_indices[len(valid_trial_indices) // 4],
+                                valid_trial_indices[len(valid_trial_indices) // 2],
+                                valid_trial_indices[3 * len(valid_trial_indices) // 4]]
+    else:
+        sample_trial_indices = valid_trial_indices[:3]
+        
+    for t_i, trial_idx in enumerate(sample_trial_indices):
+        fig, axes = plt.subplots(len(signal_types), 1, figsize=(10, 2.5 * len(signal_types)), sharex=True)
+        t_before = align["before"]
+        t_after = align["after"]
+        time_axis = np.linspace(-t_before, t_after, int((t_before + t_after) / BIN_SIZE + 1))
+        
+        for ax, (sig_key, sig_title, cmap, vmin, vmax) in zip(axes, signal_types):
+            t_data, _ = extract_trial_data(sig_key, align["col"], align["before"], align["after"], dataset.trial_info.index == trial_idx)
+            if len(t_data) > 0:
+                mat = t_data[0].T  # (neurons, time)
+                vm_high = vmax if vmax is not None else (np.percentile(mat, 99) or 1)
+                vm_low = vmin if vmin is not None else 0
+                im = ax.imshow(mat, aspect="auto", cmap=cmap, origin="lower",
+                               extent=[time_axis[0], time_axis[-1], 0, mat.shape[0]],
+                               vmin=vm_low, vmax=vm_high)
+                ax.set_ylabel("Neuron (sorted)")
+                ax.set_title(f"{sig_title} — Trial #{trial_idx}", fontsize=10)
+                plt.colorbar(im, ax=ax, label="Rate / Count")
+                
+        axes[-1].set_xlabel("Time relative to event (ms)")
+        fig.suptitle(f"Single-Trial Signal Comparison — {align['name']} (Trial #{trial_idx})", y=1.01, fontsize=12)
+        fig.tight_layout()
+        save_fig(fig, f"{align['file_prefix']}_singletrial_{t_i+1}")
+        plt.close(fig)
+        
+    # 2. Condition-Averaged Comparison
+    fig, axes = plt.subplots(len(signal_types), 1, figsize=(10, 2.5 * len(signal_types)), sharex=True)
+    time_axis = np.linspace(-align["before"], align["after"], int((align["before"] + align["after"]) / BIN_SIZE + 1))
+    
+    for ax, (sig_key, sig_title, cmap, vmin, vmax) in zip(axes, signal_types):
+        t_data, _ = extract_trial_data(sig_key, align["col"], align["before"], align["after"], align["mask"])
+        if len(t_data) > 0:
+            avg_mat = np.mean(t_data, axis=0).T  # (neurons, time)
+            vm_high = vmax if vmax is not None else (np.percentile(avg_mat, 99) or 1)
+            vm_low = vmin if vmin is not None else 0
+            im = ax.imshow(avg_mat, aspect="auto", cmap=cmap, origin="lower",
+                           extent=[time_axis[0], time_axis[-1], 0, avg_mat.shape[0]],
+                           vmin=vm_low, vmax=vm_high)
+            ax.set_ylabel("Neuron (sorted)")
+            ax.set_title(f"{sig_title} (Trial Average, N={len(t_data)})", fontsize=10)
+            plt.colorbar(im, ax=ax, label="Mean Rate / Count")
+            
+    axes[-1].set_xlabel("Time relative to event (ms)")
+    fig.suptitle(f"Trial-Averaged Signal Comparison — {align['name']}", y=1.01, fontsize=12)
+    fig.tight_layout()
+    save_fig(fig, f"{align['file_prefix']}_trial_avg")
+    plt.close(fig)
 
 
 # %% Summary
