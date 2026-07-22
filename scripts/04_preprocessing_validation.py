@@ -25,6 +25,7 @@ import scipy.signal as sig
 from pathlib import Path
 from sklearn.decomposition import PCA
 from tqdm import tqdm
+from mpl_toolkits.mplot3d import Axes3D
 
 import matplotlib
 matplotlib.use("Agg")
@@ -444,6 +445,10 @@ for thresh in thresholds:
     min_len = min(arr.shape[0], len(merged_time))
     signal_variants[f"smooth_spk_thresh_{thresh}"] = arr[:min_len]
 
+# Include no-rejection variant
+min_len = min(orig_smooth.shape[0], len(merged_time))
+signal_variants["smooth_spk_no_reject"] = orig_smooth[:min_len]
+
 # Also include LFADS rates from merged dataset (only exists at threshold=0.1)
 lfads_rates = dataset.data["lfads_rates"].to_numpy()
 signal_variants["lfads_rates"] = lfads_rates
@@ -495,9 +500,10 @@ for ss_def in subspace_defs:
     fig = plt.figure(figsize=(6 * n_variants, 6))
 
     variant_labels = {
-        "smooth_spk_thresh_0.1": "Smoothed spikes\n(xcorr ≤ 0.1, 314 units)",
-        "smooth_spk_thresh_0.2": "Smoothed spikes\n(xcorr ≤ 0.2, 375 units)",
-        "smooth_spk_thresh_0.3": "Smoothed spikes\n(xcorr ≤ 0.3, 385 units)",
+        "smooth_spk_no_reject": f"Smoothed spikes\n(No rejection, {n_neurons} units)",
+        "smooth_spk_thresh_0.1": f"Smoothed spikes\n(xcorr ≤ 0.1, {n_neurons - len(rejection_names[0.1])} units)",
+        "smooth_spk_thresh_0.2": f"Smoothed spikes\n(xcorr ≤ 0.2, {n_neurons - len(rejection_names[0.2])} units)",
+        "smooth_spk_thresh_0.3": f"Smoothed spikes\n(xcorr ≤ 0.3, {n_neurons - len(rejection_names[0.3])} units)",
         "lfads_rates": "LFADS inferred rates\n(trained at xcorr ≤ 0.1)",
     }
 
@@ -544,11 +550,124 @@ for ss_def in subspace_defs:
         f"{ss_name} subspace — threshold robustness comparison\n"
         f"(Units rejected: {n_rej_01} at 0.1, {n_rej_02} at 0.2, "
         f"{n_rej_03} at 0.3 out of {n_neurons} total; each panel uses its own PCA)",
-        fontsize=12)
+        fontsize=12, y=1.05)
     fig.tight_layout()
+    fig.subplots_adjust(top=0.85)
     safe_name = ss_name.lower().replace(" ", "_").replace("-", "")
     save_fig(fig, f"03_{safe_name}_threshold_comparison")
     plt.close(fig)
+
+
+# ============================================================
+# SECTION 4 — Rejection curve & Raster plots for highly correlated pairs
+# ============================================================
+# %% 4a: Threshold vs Rejection Curve
+logger.info("Section 4: Rejection curve and raster plots")
+
+# Compute rejection counts for fine-grained thresholds
+fine_thresholds = np.linspace(0.01, 0.5, 50)
+rejection_counts = []
+
+for t in fine_thresholds:
+
+    pair_corr_tmp = copy.deepcopy(companion["pair_xcorr"])
+    pair_corr_tmp.sort(key=lambda x: x[1], reverse=False)
+    drop_set = set()
+    while pair_corr_tmp:
+        pair, corr = pair_corr_tmp.pop(-1)
+        if corr > t:
+            c1 = sum(1 for p in pair_corr_tmp if pair[0] in p[0] and p[1] > t)
+            c2 = sum(1 for p in pair_corr_tmp if pair[1] in p[0] and p[1] > t)
+            if c1 > c2:
+                drop_set.add(pair[0])
+                pair_corr_tmp = [p for p in pair_corr_tmp if pair[0] not in p[0]]
+            elif c1 < c2:
+                drop_set.add(pair[1])
+                pair_corr_tmp = [p for p in pair_corr_tmp if pair[1] not in p[0]]
+            else:
+                drop_set.add(pair[0])
+                pair_corr_tmp = [p for p in pair_corr_tmp if pair[0] not in p[0]]
+        else:
+            break
+    rejection_counts.append(len(drop_set))
+
+fig, ax = plt.subplots(figsize=(6, 4))
+ax.plot(fine_thresholds, rejection_counts, color="k", lw=2)
+idx_01 = np.searchsorted(fine_thresholds, 0.1)
+if idx_01 < len(fine_thresholds):
+    ax.axvline(0.1, color="red", ls="--", label=f"0.1 threshold ({rejection_counts[idx_01]} dropped)")
+ax.set_xlabel("Cross-correlation Threshold")
+ax.set_ylabel("Number of Units Rejected")
+ax.set_title(f"Unit Rejection vs. Threshold (Total units: {n_neurons})")
+ax.legend()
+fig.tight_layout()
+save_fig(fig, "04a_rejection_curve")
+plt.close(fig)
+
+# %% 4b: Raster plots for highly correlated pairs
+def pair_activity(u1, u2):
+    return (orig_spikes[:, u1].sum() + orig_spikes[:, u2].sum()) / orig_spikes.shape[0]
+
+# Find 5 pairs with correlation just above 0.1 AND minimum activity (e.g. >0.05 spikes/bin combined)
+above_01 = [p for p in companion["pair_xcorr"] if p[1] > 0.1 and pair_activity(p[0][0], p[0][1]) > 0.05]
+above_01_sorted = sorted(above_01, key=lambda x: x[1])
+just_above_01_pairs = above_01_sorted[:5]
+
+# Find the 5 highest correlated pairs AND minimum activity
+highest_pairs = sorted([p for p in companion["pair_xcorr"] if pair_activity(p[0][0], p[0][1]) > 0.05], key=lambda x: x[1], reverse=True)[:5]
+
+# Combine them for plotting
+example_pairs = just_above_01_pairs + highest_pairs
+
+win_bins = int(3000 / BIN_SIZE)
+time_axis = np.arange(win_bins) * (BIN_SIZE / 1000.0)
+
+fig, axes = plt.subplots(len(example_pairs), 1, figsize=(10, 1.5 * len(example_pairs)), sharex=True)
+if len(example_pairs) == 1:
+    axes = [axes]
+
+for ax, ((u1, u2), corr) in zip(axes, example_pairs):
+    # Find the most active 3s window for this specific pair
+    combined_spikes = orig_spikes[:, u1] + orig_spikes[:, u2]
+    smoothed_activity = np.convolve(combined_spikes, np.ones(win_bins), mode='valid')
+    best_start = np.argmax(smoothed_activity)
+    
+    seg_start_idx = best_start
+    seg_end_idx = best_start + win_bins
+    
+    spikes1 = orig_spikes[seg_start_idx:seg_end_idx, u1]
+    spikes2 = orig_spikes[seg_start_idx:seg_end_idx, u2]
+    
+    # We use imshow for each unit separately to leave a gap in the middle.
+    vmax = max(np.percentile(spikes1, 99), np.percentile(spikes2, 99))
+    if vmax <= 0: vmax = 1
+    
+    # Use viridis colormap so it's obviously a heatmap (0 is purple, >0 is green/yellow)
+    # Plot Unit 2 on the bottom (y=0 to 0.4)
+    ax.imshow(spikes2[np.newaxis, :], aspect='auto', cmap='viridis', vmin=0, vmax=vmax,
+              extent=[time_axis[0], time_axis[-1], 0, 0.4], origin='lower')
+              
+    # Plot Unit 1 on the top (y=0.6 to 1.0)
+    im = ax.imshow(spikes1[np.newaxis, :], aspect='auto', cmap='viridis', vmin=0, vmax=vmax,
+                   extent=[time_axis[0], time_axis[-1], 0.6, 1.0], origin='lower')
+    
+    ax.set_ylim(0, 1.0)
+    ax.set_yticks([0.2, 0.8])
+    ax.set_yticklabels([f"Unit {u2}", f"Unit {u1}"])
+    ax.set_title(f"Pair ({u1}, {u2}) — Correlation: {corr:.3f}", fontsize=10, pad=3)
+    
+    # Add a colorbar for each subplot to make sure the user knows it's a heatmap
+    plt.colorbar(im, ax=ax, label="Spikes / Bin", pad=0.02)
+    
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["left"].set_visible(False)
+
+axes[-1].set_xlabel("Time (s)")
+fig.suptitle("Spike Trains for 10 Unit Pairs (5 ~0.1 Correlation, 5 Highest Correlation)", y=1.01)
+fig.tight_layout()
+save_fig(fig, "04b_correlated_rasters")
+plt.close(fig)
 
 
 # %% Summary

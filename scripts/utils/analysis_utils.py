@@ -59,6 +59,22 @@ def load_dataset():
         dataset_load_dir,
         "{}_0_full_merged_output.pkl".format(config["experiment_name"]),
     )
+    if not os.path.exists(dataset_load_path):
+        # Try the ucsf-foraging naming convention: {rat_name}_{run_date}_{run_idx}_full_merged_output.pkl
+        rat_name = config["experiment_name"].split('_')[0]
+        if rat_name.endswith("20210407"): # specific hack for wilbur20210407_wake
+            rat_name = "wilbur"
+        # actually, ucsf-foraging does: rat_name = config['experiment_name'].split('_')[0][:-8]
+        # which means 'wilbur20210407' -> 'wilbur'
+        rat_name = config['experiment_name'].split('_')[0][:-8] if len(config['experiment_name'].split('_')[0]) > 8 else config['experiment_name'].split('_')[0]
+        
+        alt_path = os.path.join(
+            dataset_load_dir,
+            f"{rat_name}_{config['run_date']}_{config['run_idx']}_full_merged_output.pkl"
+        )
+        if os.path.exists(alt_path):
+            dataset_load_path = alt_path
+
     with open(dataset_load_path, "rb") as f:
         dataset = dill.load(f)
     return dataset
