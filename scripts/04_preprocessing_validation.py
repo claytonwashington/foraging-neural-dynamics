@@ -489,10 +489,13 @@ subspace_defs = [
 ]
 
 
-# %% Generate comparison plots for each subspace
+# %% Generate comparison plots and variance explained plots for each subspace
+var_exp_results = {}  # ss_name -> {var_key: array of variance explained}
+
 for ss_def in subspace_defs:
     ss_name = ss_def["name"]
     logger.info(f"  Subspace: {ss_name}")
+    var_exp_results[ss_name] = {}
 
     # Build color map for conditions
     n_conds = len(pre_switch_conditions)
@@ -528,8 +531,11 @@ for ss_def in subspace_defs:
         pca_input_v = pca_input[valid]
         scaler_v = CustomScaler(PC_PAD)
         scaled_v = scaler_v.fit_transform(pca_input_v)
-        pca_v = PCA(n_components=5)
+        pca_v = PCA(n_components=10)
         pca_v.fit(scaled_v)
+
+        # Store variance explained ratio (top 10 PCs)
+        var_exp_results[ss_name][var_key] = pca_v.explained_variance_ratio_
 
         # 2. Extract trajectory data to project
         proj_data = grab_data_for_PC_space(
@@ -574,6 +580,129 @@ for ss_def in subspace_defs:
     safe_name = ss_name.lower().replace(" ", "_").replace("-", "")
     save_fig(fig, f"03_{safe_name}_threshold_comparison")
     plt.close(fig)
+
+# %% Variance Explained & Full-Space PC Retention Ratio Plots across Subspaces
+full_pc_retention_results = {}  # ss_name -> {var_key: array of retention ratios}
+
+for ss_def in subspace_defs:
+    ss_name = ss_def["name"]
+    full_pc_retention_results[ss_name] = {}
+    
+    # 1. Fit PCA on Full Data (No Rejection, 397 units)
+    full_var_arr = signal_variants["smooth_spk_no_reject"]
+    fit_data_full = grab_data_for_PC_space(
+        full_var_arr, merged_time[:full_var_arr.shape[0]],
+        time_before_ms=ss_def["t_fit_before"],
+        time_after_ms=ss_def["t_fit_after"],
+        align_point=ss_def["align"],
+    )
+    pca_input_full = fit_data_full.reshape(-1, fit_data_full.shape[2])
+    valid_full = ~np.isnan(pca_input_full).any(axis=1)
+    pca_input_full_v = pca_input_full[valid_full]
+    
+    scaler_full = CustomScaler(PC_PAD)
+    scaled_full = scaler_full.fit_transform(pca_input_full_v)
+    pca_full = PCA(n_components=10)
+    pca_full.fit(scaled_full)
+    
+    proj_full = pca_full.transform(scaled_full)
+    var_full_pcs = np.var(proj_full, axis=0)
+    
+    # 2. For each variant, project into Full Data PCA space and compute variance ratio
+    for vk, var_arr in signal_variants.items():
+        if vk == "lfads_rates":
+            continue  # LFADS rates have different latent/channel dimensions
+            
+        fit_data_v = grab_data_for_PC_space(
+            var_arr, merged_time[:var_arr.shape[0]],
+            time_before_ms=ss_def["t_fit_before"],
+            time_after_ms=ss_def["t_fit_after"],
+            align_point=ss_def["align"],
+        )
+        pca_input_v = fit_data_v.reshape(-1, fit_data_v.shape[2])
+        valid_v = ~np.isnan(pca_input_v).any(axis=1)
+        pca_input_v_valid = pca_input_v[valid_v]
+        
+        # Scale using full dataset mean & std
+        scaled_v = (pca_input_v_valid - scaler_full.mean) / (scaler_full.std + PC_PAD)
+        proj_v = pca_full.transform(scaled_v)
+        var_v_pcs = np.var(proj_v, axis=0)
+        
+        full_pc_retention_results[ss_name][vk] = var_v_pcs / var_full_pcs
+
+# Plot 3-column comparison
+fig, axes = plt.subplots(len(subspace_defs), 3, figsize=(17, 4 * len(subspace_defs)))
+if len(subspace_defs) == 1:
+    axes = np.array([axes])
+
+color_dict = {
+    "smooth_spk_no_reject": "#1f77b4",
+    "smooth_spk_thresh_0.3": "#2ca02c",
+    "smooth_spk_thresh_0.2": "#ff7f0e",
+    "smooth_spk_thresh_0.1": "#d62728",
+    "lfads_rates": "#9467bd",
+}
+
+label_clean_dict = {
+    "smooth_spk_no_reject": "No Rejection (397 units)",
+    "smooth_spk_thresh_0.3": "xcorr ≤ 0.3 (385 units)",
+    "smooth_spk_thresh_0.2": "xcorr ≤ 0.2 (375 units)",
+    "smooth_spk_thresh_0.1": "xcorr ≤ 0.1 (314 units)",
+    "lfads_rates": "LFADS Rates (xcorr ≤ 0.1)",
+}
+
+for row_i, ss_def in enumerate(subspace_defs):
+    ss_name = ss_def["name"]
+    ax_indiv = axes[row_i, 0]
+    ax_cum = axes[row_i, 1]
+    ax_ratio = axes[row_i, 2]
+    
+    pc_axis = np.arange(1, 11)
+    
+    # Column 1 & 2: Independent PCA Eigenspectra
+    for vk, ev_ratios in var_exp_results[ss_name].items():
+        c = color_dict.get(vk, "black")
+        lbl = label_clean_dict.get(vk, vk)
+        ax_indiv.plot(pc_axis, ev_ratios * 100, "o-", color=c, label=lbl, lw=1.5, ms=4)
+        ax_cum.plot(pc_axis, np.cumsum(ev_ratios) * 100, "s-", color=c, label=lbl, lw=1.5, ms=4)
+        
+    # Column 3: Full Space PC Variance Retention Ratio (omit solid handles from legend)
+    for vk, ratios in full_pc_retention_results[ss_name].items():
+        c = color_dict.get(vk, "black")
+        ax_ratio.plot(pc_axis, ratios, "^-", color=c, lw=1.5, ms=4)
+
+    ax_indiv.set_title(f"{ss_name}: Individual PC Var Explained", fontsize=10)
+    ax_indiv.set_xlabel("PC Index")
+    ax_indiv.set_ylabel("Variance Explained (%)")
+    ax_indiv.set_xticks(pc_axis)
+    ax_indiv.grid(True, linestyle="--", alpha=0.5)
+    
+    ax_cum.set_title(f"{ss_name}: Cumulative Var Explained", fontsize=10)
+    ax_cum.set_xlabel("PC Index")
+    ax_cum.set_ylabel("Cumulative Variance (%)")
+    ax_cum.set_xticks(pc_axis)
+    ax_cum.grid(True, linestyle="--", alpha=0.5)
+
+    ax_ratio.set_title(f"{ss_name}: Variance Retention Ratio (vs. Full Space PCs)", fontsize=10)
+    ax_ratio.set_xlabel("Full Space PC Index")
+    ax_ratio.set_ylabel("Variance Ratio (Subset / Full)")
+    ax_ratio.set_xticks(pc_axis)
+    ax_ratio.set_ylim(0.45, 1.05)
+    
+    # Baseline expected channel retention fractions
+    l1 = ax_ratio.axhline(1.0, color="#1f77b4", linestyle=":", alpha=0.7, label="No Rejection (397/397 = 100%)")
+    l2 = ax_ratio.axhline(385/397, color="#2ca02c", linestyle=":", alpha=0.7, label="xcorr ≤ 0.3 (385/397 = 97.0%)")
+    l3 = ax_ratio.axhline(375/397, color="#ff7f0e", linestyle=":", alpha=0.7, label="xcorr ≤ 0.2 (375/397 = 94.5%)")
+    l4 = ax_ratio.axhline(314/397, color="#d62728", linestyle=":", alpha=0.7, label="xcorr ≤ 0.1 (314/397 = 79.1%)")
+    
+    ax_ratio.grid(True, linestyle="--", alpha=0.5)
+
+axes[0, 0].legend(fontsize=8, loc="best")
+axes[0, 2].legend(handles=[l1, l2, l3, l4], fontsize=7, loc="lower right", title="Dotted = Kept Channel Fraction ($N_{kept}/N_{total}$)")
+fig.suptitle("Eigenspectra & Full-Space PC Variance Retention across Rejection Thresholds", fontsize=12, y=1.02)
+fig.tight_layout()
+save_fig(fig, "03b_variance_explained_comparison")
+plt.close(fig)
 
 
 # ============================================================
