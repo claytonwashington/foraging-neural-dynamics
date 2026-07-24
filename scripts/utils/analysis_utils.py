@@ -68,9 +68,13 @@ def load_dataset():
         # which means 'wilbur20210407' -> 'wilbur'
         rat_name = config['experiment_name'].split('_')[0][:-8] if len(config['experiment_name'].split('_')[0]) > 8 else config['experiment_name'].split('_')[0]
         
+        # valid_block suffix: e.g. "_10" for NoMAD-style contiguous val blocks
+        valid_block = config.get("valid_block", 1)
+        vb_suffix = f"_{valid_block}" if valid_block and valid_block != 1 else ""
+
         alt_path = os.path.join(
             dataset_load_dir,
-            f"{rat_name}_{config['run_date']}_{config['run_idx']}_full_merged_output.pkl"
+            f"{rat_name}_{config['run_date']}_{config['run_idx']}{vb_suffix}_full_merged_output.pkl"
         )
         if os.path.exists(alt_path):
             dataset_load_path = alt_path
