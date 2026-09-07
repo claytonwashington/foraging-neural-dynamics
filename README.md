@@ -57,11 +57,21 @@ conda activate foraging
 pip install -r requirements.txt
 ```
 
+For an exact-pinned, fully reproducible environment (the versions this
+pipeline was actually run and validated against) instead, use:
+
+```bash
+conda env create -f environment.yml
+```
+
 ### 4. Install lfads-torch (for LFADS model training only)
 
 Follow the installation instructions at [github.com/arsedler9/lfads-torch](https://github.com/arsedler9/lfads-torch).
 
-**Estimated install time**: ~5 minutes (excluding lfads-torch GPU dependencies).
+**Typical install time on a normal desktop computer**: ~5–10 minutes for the
+conda environment and Python dependencies on a typical broadband connection
+(excluding lfads-torch and its GPU dependencies, which are only needed for
+training new LFADS models, not for the demo below).
 
 ## Demo
 
@@ -69,12 +79,20 @@ Follow the installation instructions at [github.com/arsedler9/lfads-torch](https
 
 A pre-processed merged dataset for the sample session is available in the public [Dropbox folder](https://www.dropbox.com/scl/fi/ds2mfnc4r70njihqx4w34/NeuralDataSharing.zip?rlkey=gvb0dsvi9s2586a68ex3yu51x&st=rwxspizp&dl=0). Download the `.pkl` file from `merged_datasets/` and place it in your local `merged_datasets/` directory, then:
 
-1. Update `configs/config.py` with the path to where you placed the data and the experiment name:
+1. Update `configs/config.py`'s `BASE_DIR` to the path where you placed the data:
 
 ```python
 BASE_DIR = "/path/to/your/data"       # directory containing merged_datasets/
-experiment_name = "wilbur20210408_wake"  # must match the downloaded .pkl filename
 ```
+
+The rest of `config` (`experiment_name`, `run_date`, `run_idx`) already
+matches the downloaded demo file (`wilbur_210408_0_full_merged_output.pkl`)
+by default — no need to change them for the demo. If you use your own data,
+`experiment_name` must match your NWB filename, and `run_date`/`run_idx` must
+match your merged-dataset filename's `{rat}_{run_date}_{run_idx}` tag (see
+`configs/paths.py`); if they don't match exactly but there's only one merged
+dataset for that animal in `merged_datasets/`, the loader will still find it
+and log a warning.
 
 2. Run the analysis interactively in VS Code or Jupyter:
 
@@ -88,6 +106,18 @@ experiment_name = "wilbur20210408_wake"  # must match the downloaded .pkl filena
 ```bash
 jupytext --to notebook scripts/03_state_space_analysis.py
 ```
+
+**Expected output**: interactive 3D Plotly figures of neural state-space
+trajectories (e.g. "Path progression: move init to move init +3s in Nav. PC
+space", condition-averaged and single-trial views), plus Matplotlib figures
+for the outcome-effect statistics (cosine-angle bootstrap CI, polar-angle
+histograms) toward the end of the script.
+
+**Expected run time**: loading the merged dataset (~9 GB) takes well under a
+minute on typical hardware (~15 s measured on this pipeline's development
+machine, disk-speed dependent); running through all figure-generating cells
+interactively typically takes a few minutes total on a standard desktop CPU
+— no GPU is required for this step.
 
 ### Full pipeline
 
@@ -128,7 +158,7 @@ We provide sample data in a public [Dropbox folder](https://www.dropbox.com/scl/
 To use the sample merged output for a quick test:
 1. Download the `.pkl` file from the Dropbox folder
 2. Place it in `{BASE_DIR}/merged_datasets/`
-3. Update `configs/config.py` to set `experiment_name` to match the downloaded file
+3. Update `configs/config.py`'s `BASE_DIR` (the other fields already match this file by default)
 4. Run `scripts/03_state_space_analysis.py` interactively
 
 ## Reproduction Instructions
@@ -137,7 +167,7 @@ To reproduce the figures from the paper:
 
 1. Download the sample NWB and merged output data from the [Dropbox folder](https://www.dropbox.com/scl/fi/ds2mfnc4r70njihqx4w34/NeuralDataSharing.zip?rlkey=gvb0dsvi9s2586a68ex3yu51x&st=rwxspizp&dl=0)
 2. Place the merged output `.pkl` file in `{BASE_DIR}/merged_datasets/`
-3. Update `configs/config.py` with the correct `BASE_DIR` and `experiment_name`
+3. Update `configs/config.py`'s `BASE_DIR` (the other fields already match this file by default)
 4. Open `scripts/03_state_space_analysis.py` interactively and run the cells marked with `# %% Figure 3A` and the "Both conditions" cells (e.g., `# %% Both reward conditions in pre-move PC space`).
 
 ## Additional Information
@@ -162,6 +192,15 @@ The `core/` directory contains data processing classes:
 - `NWBDataset`: Load and preprocess NWB files
 - `LFADSInterface`: Chop data for LFADS and merge outputs
 - `BaseDataset`: Base class with resampling, smoothing, cross-correlation
+
+`configs/paths.py` is the single source of truth for every derived filesystem
+path (NWB file, intermediate datasets, LFADS run directories, merged output)
+-- both the scripts that write these files and the ones that read them back
+build the path the same way, from this one module.
+
+### Citation
+
+See [CITATION.cff](CITATION.cff).
 
 ### License
 

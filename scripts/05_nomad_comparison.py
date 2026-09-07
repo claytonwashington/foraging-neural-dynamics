@@ -49,6 +49,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from configs.config import config, ss_analysis_config
 from configs.vis_config import get_subspace_vis
+from configs import paths
 
 # ---------------------------------------------------------------------------
 # Pickle compatibility shims (same as 04_preprocessing_validation.py)
@@ -91,20 +92,20 @@ logging.basicConfig(
 # Adjust if your naming convention differs.
 
 BASE_DIR = config["base_dir"]
-RUN_DIR = config.get("run_dir", "/snel/share/runs")
+RUN_DIR = config["run_dir"]
 EXPERIMENT_NAME = config["experiment_name"]  # e.g. "wilbur20210407_wake"
 BIN_SIZE = config["bin_size"]
 
-# Derive rat name (e.g. "wilbur20210407" -> "wilbur")
-_raw_name = EXPERIMENT_NAME.split("_")[0]
-RAT_NAME = _raw_name[:-8] if len(_raw_name) > 8 else _raw_name
+# Derive rat name (e.g. "wilbur20210407" -> "wilbur") via the same helper
+# every other pipeline stage uses, so this can't silently diverge from them.
+RAT_NAME = paths.rat_name_from_experiment(EXPERIMENT_NAME)
 
 # Standard (vb1) model
 STANDARD_RUN_DATE = "250225"
 STANDARD_RUN_IDX = "0"
 STANDARD_MERGED = os.path.join(
     BASE_DIR, "merged_datasets",
-    f"{RAT_NAME}_{STANDARD_RUN_DATE}_{STANDARD_RUN_IDX}_full_merged_output.pkl",
+    paths.merged_dataset_filename(RAT_NAME, STANDARD_RUN_DATE, STANDARD_RUN_IDX, valid_block=1),
 )
 STANDARD_PROGRESS = os.path.join(
     RUN_DIR,
@@ -119,7 +120,7 @@ NOMAD_RUN_DATE = "260723"
 NOMAD_RUN_IDX = "0"
 NOMAD_MERGED = os.path.join(
     BASE_DIR, "merged_datasets",
-    f"{RAT_NAME}_{NOMAD_RUN_DATE}_{NOMAD_RUN_IDX}_10_full_merged_output.pkl",
+    paths.merged_dataset_filename(RAT_NAME, NOMAD_RUN_DATE, NOMAD_RUN_IDX, valid_block=10),
 )
 NOMAD_PROGRESS = os.path.join(
     RUN_DIR,
@@ -401,7 +402,7 @@ for subdef in subspace_defs:
         scaler = CustomScaler(PC_PADDING)
         scaled_input = scaler.fit_transform(pca_input_valid)
 
-        pca = PCA(n_components=10)
+        pca = PCA(n_components=10, random_state=0)
         pca.fit(scaled_input)
 
         # Store variance explained
