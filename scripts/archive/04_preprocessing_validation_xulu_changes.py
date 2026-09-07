@@ -1,4 +1,17 @@
-"""Script 04: Preprocessing validation plots for reviewer rebuttal.
+"""ARCHIVED -- not part of the active pipeline.
+
+Introduced alongside scripts/04_preprocessing_validation.py in the same
+appeal-round commit (ad836fe). This variant hardcodes PCA subspace/camera
+parameters inline instead of using the configs/vis_config.py registry that
+04_preprocessing_validation.py uses; it predates that registry and appears
+superseded by it. Nothing in the codebase or README imports or references
+this file. Moved here (not deleted) rather than silently dropped, since it
+carries Xulu's name from a prior appeal round -- please confirm before
+removing outright.
+
+Original docstring follows.
+---
+Script 04: Preprocessing validation plots for reviewer rebuttal.
 
 Produces three families of figures for one session:
   1. Cross-correlation analysis — full xcorr matrix, histogram, covariance
