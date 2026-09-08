@@ -69,6 +69,28 @@ becomes: import from the relevant utils module, set parameters, call
 functions, make figures. No function/class definitions remain at module
 level in 03/04/05 after this pass.
 
+Script 03's `grab_data_for_PC_space` closed over ten module-level names
+(`dataset`, `BIN_SIZE`, and six condition-tuple registries used for dispatch)
+across roughly a dozen call sites. Rather than touch every call site to pass
+those ten things explicitly each time, the extracted, fully-parameterized
+function is bound once via `functools.partial(state_space_utils.grab_data_for_PC_space,
+dataset=dataset, bin_size=BIN_SIZE, ...)` right where the old `def` used to
+be, rebinding the name `grab_data_for_PC_space` in the calling script to that
+partial. Every call site below is byte-for-byte unchanged from the original
+script. The same "rebind the old name" approach is used for the pure
+functions with no per-call-site variation (`get_cartesian_product`,
+`cosine_angle`, `polar_angle_histogram_two_groups` are just assigned from
+`state_space_utils.<name>`). `make_3d_plot`'s `color_map` parameter is the
+one place call sites needed real edits: it was previously an implicit
+default bound to a module-level global at def-time, which doesn't survive a
+move to another module -- it's now a required keyword, and the 3 call sites
+that relied on the implicit default now pass `color_map=color_map`
+explicitly (confirmed, by reading the surrounding code, that this is exactly
+the value they'd have received before, since `PLOT_ALL_TRIALS` is
+unconditionally overridden to `False` earlier in the script's execution
+path, making `cm` and `color_map` the same object at those call sites either
+way).
+
 **Important deviation from a naive "diff and dedupe" pass**: `CustomScaler`
 and `grab_data_for_pc_space` (spelling/casing varies) appear independently in
 03, 04, and 05. Only `CustomScaler`'s core standardization math is actually
@@ -84,11 +106,40 @@ changing which trials/windows feed into already-reported figures.
 
 ## 4. Verification, not "run it and eyeball the plot"
 
-For each script's extraction: before touching it, run the pipeline once and
-capture the numeric output of every call site being extracted (array hashes
-or `.npz` fixtures). After extraction, re-run and compare via `np.allclose`.
-A mismatch blocks the change — this is a structural refactor, not a
-re-analysis, so outputs must match, not just "look right."
+Two layers, for every extracted function:
+
+1. **Synthetic-data equivalence tests.** For each function, the original
+   inline implementation was reconstructed verbatim (same body, closures
+   turned into local variables holding the same test fixtures) and run
+   side-by-side against the extracted, parameterized version on the same
+   synthetic inputs, comparing outputs via `np.allclose` (NaN-aware where
+   relevant) or exact equality for non-numeric fields (condition labels,
+   trial indices). `grab_data_for_PC_space` -- the highest-risk function,
+   per both critic passes below -- was tested across all four dispatch
+   branches (plain trial_id_before_switch, patch ID, action, reward),
+   both single-trial and condition-averaged modes, `trial_info_override`,
+   `trial_info_full`, and `reward_condition` filtering. `make_3d_plot`
+   was tested across both plot styles and both color styles plus
+   `skip_nan`/`skip_conditions`/`non_reward_begin_offset`.
+2. **Real end-to-end runs.** After each script's extraction, the full script
+   was run against real data in the `foraging` conda env. For 04 and 05,
+   the regenerated figure PDFs were diffed against the previously committed
+   ones -- identical or within 0-2 bytes (embedded generation timestamp) in
+   every case. Script 03 has no committed figures to diff against (it's
+   interactive-only, `save_fig` is never `True` in its own cells), so this
+   step instead confirmed the full script runs top-to-bottom against real
+   data without error or behavior change -- including reproducing the exact
+   same pre-existing `FutureWarning`/`RuntimeWarning` noise the original
+   code already produced (tuple-membership comparison, division by a
+   zero-trial-count condition), confirming those lines moved verbatim
+   rather than being quietly "improved" along the way.
+
+A mismatch at either layer blocks the change -- this is a structural
+refactor, not a re-analysis, so outputs must match, not just "look right."
+(One real bug was actually caught this way: an early pass at script 03 left
+`get_cartesian_product`'s call sites unprefixed after removing its inline
+def, which the end-to-end run caught immediately as a `NameError` on the
+very first cell that runs post-load.)
 
 ## 5. What's explicitly out of scope
 
