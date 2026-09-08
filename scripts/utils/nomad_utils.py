@@ -15,6 +15,8 @@ import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
 
+from scripts.utils.analysis_utils import CustomScaler  # noqa: F401  (re-exported)
+
 logger = logging.getLogger(__name__)
 
 
@@ -23,23 +25,6 @@ def save_fig(fig: Figure, name: str, fig_dir) -> None:
     output_path = Path(fig_dir) / f"{name}.pdf"
     fig.savefig(output_path, dpi=300, bbox_inches="tight")
     logger.info("Saved %s", output_path.name)
-
-
-class CustomScaler:
-    """Column-wise standardization with optional regularization."""
-
-    def __init__(self, epsilon: float = 0.0):
-        self.mean = None
-        self.std = None
-        self.epsilon = epsilon
-
-    def fit_transform(self, data: np.ndarray) -> np.ndarray:
-        self.mean = np.mean(data, axis=0)
-        self.std = np.std(data, axis=0)
-        return (data - self.mean) / (self.std + self.epsilon)
-
-    def transform(self, data: np.ndarray) -> np.ndarray:
-        return (data - self.mean) / (self.std + self.epsilon)
 
 
 def load_merged_dataset(path: str):

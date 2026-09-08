@@ -1,11 +1,16 @@
 """Analysis utilities for the foraging neural dynamics pipeline.
 
-Provides helper functions for loading merged datasets.
+Provides helper functions for loading merged datasets, plus CustomScaler --
+shared by scripts 03/04/05 since its standardization math is identical
+across all three (unlike grab_data_for_pc_space, which genuinely differs
+between them; see DESIGN_RULES.md).
 """
 
 import types
+from typing import Optional
 
 import dill
+import numpy as np
 
 import sys
 from pathlib import Path
@@ -36,6 +41,35 @@ _snel.datasets = _snel_datasets
 sys.modules["snel_toolkit"] = _snel
 sys.modules["snel_toolkit.datasets"] = _snel_datasets
 sys.modules["snel_toolkit.datasets.nwb"] = _snel_nwb
+
+
+class CustomScaler:
+    """Column-wise standardization with optional regularization.
+
+    Superset of the three near-identical copies previously defined inline in
+    scripts 03/04/05: includes 03's ``inverse_transform`` and 04's
+    fitted-state check in ``transform``, since neither changes behavior for
+    any of the three scripts' actual call sequences (all fit before
+    transforming).
+    """
+
+    def __init__(self, epsilon: float = 0.0) -> None:
+        self.mean: Optional[np.ndarray] = None
+        self.std: Optional[np.ndarray] = None
+        self.epsilon = epsilon
+
+    def fit_transform(self, data: np.ndarray) -> np.ndarray:
+        self.mean = np.mean(data, axis=0)
+        self.std = np.std(data, axis=0)
+        return (data - self.mean) / (self.std + self.epsilon)
+
+    def transform(self, data: np.ndarray) -> np.ndarray:
+        if self.mean is None or self.std is None:
+            raise RuntimeError("CustomScaler must be fitted before transform().")
+        return (data - self.mean) / (self.std + self.epsilon)
+
+    def inverse_transform(self, data: np.ndarray) -> np.ndarray:
+        return data * (self.std + self.epsilon) + self.mean
 
 
 def load_dataset():
