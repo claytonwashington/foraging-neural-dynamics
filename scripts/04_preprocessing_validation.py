@@ -733,7 +733,7 @@ plt.close(fig)
 
 
 # %% 2b: Two-dimensional PCA trajectory
-pca_2d = PCA(n_components=2)
+pca_2d = PCA(n_components=2, random_state=0)
 scaler_2d = CustomScaler(1e-10)
 
 rates_scaled = scaler_2d.fit_transform(
@@ -1210,7 +1210,7 @@ for subspace_definition in subspace_defs:
             pca_input_valid
         )
 
-        pca = PCA(n_components=10)
+        pca = PCA(n_components=10, random_state=0)
         pca.fit(scaled_input)
 
         var_exp_results[
@@ -1428,7 +1428,7 @@ for subspace_definition in subspace_defs:
         )
     )
 
-    pca_full = PCA(n_components=10)
+    pca_full = PCA(n_components=10, random_state=0)
     pca_full.fit(scaled_full)
 
     projection_full = (

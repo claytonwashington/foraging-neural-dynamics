@@ -349,13 +349,13 @@ pre_move_outcome_pca_input_scaled = pre_move_outcome_scaler.fit_transform(
 )
 
 # Fit PCA models
-n_pca = PCA(n_components=5)
-pm_pca = PCA(n_components=5)
-na_pca = PCA(n_components=5)
-np_pca = PCA(n_components=5)
-o_pca = PCA(n_components=5)
+n_pca = PCA(n_components=5, random_state=0)
+pm_pca = PCA(n_components=5, random_state=0)
+na_pca = PCA(n_components=5, random_state=0)
+np_pca = PCA(n_components=5, random_state=0)
+o_pca = PCA(n_components=5, random_state=0)
 
-pmr_pca = PCA(n_components=5)
+pmr_pca = PCA(n_components=5, random_state=0)
 
 nav_pca = n_pca.fit_transform(nav_pca_input_scaled)
 pre_move_pca = pm_pca.fit_transform(pre_move_pca_input_scaled)
