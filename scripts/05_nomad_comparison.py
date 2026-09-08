@@ -50,6 +50,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from configs.config import config, ss_analysis_config
 from configs.vis_config import get_subspace_vis
 from configs import paths
+from scripts.utils import nomad_utils
 
 # ---------------------------------------------------------------------------
 # Pickle compatibility shims (same as 04_preprocessing_validation.py)
@@ -72,8 +73,6 @@ _snel.datasets = _snel_datasets
 sys.modules["snel_toolkit"] = _snel
 sys.modules["snel_toolkit.datasets"] = _snel_datasets
 sys.modules["snel_toolkit.datasets.nwb"] = _snel_nwb
-
-import dill
 
 # %% Logger
 logger = logging.getLogger(__name__)
@@ -142,98 +141,10 @@ SWITCH_THRESHOLD = ss_analysis_config.get("switch_incl_thresh", -9)
 
 
 # ============================================================
-# Helpers
+# Helpers: save_fig, CustomScaler, load_merged_dataset,
+# grab_data_for_pc_space, and prepare_dataset now live in
+# scripts/utils/nomad_utils.py (see DESIGN_RULES.md).
 # ============================================================
-def save_fig(fig: plt.Figure, name: str) -> None:
-    """Save a figure as a PDF."""
-    output_path = FIG_DIR / f"{name}.pdf"
-    fig.savefig(output_path, dpi=300, bbox_inches="tight")
-    logger.info("Saved %s", output_path.name)
-
-
-class CustomScaler:
-    """Column-wise standardization with optional regularization."""
-    def __init__(self, epsilon: float = 0.0):
-        self.mean = None
-        self.std = None
-        self.epsilon = epsilon
-
-    def fit_transform(self, data: np.ndarray) -> np.ndarray:
-        self.mean = np.mean(data, axis=0)
-        self.std = np.std(data, axis=0)
-        return (data - self.mean) / (self.std + self.epsilon)
-
-    def transform(self, data: np.ndarray) -> np.ndarray:
-        return (data - self.mean) / (self.std + self.epsilon)
-
-
-def load_merged_dataset(path: str):
-    """Load a merged dataset from a pickle file."""
-    logger.info("Loading merged dataset: %s", os.path.basename(path))
-    with open(path, "rb") as f:
-        ds = dill.load(f)
-    logger.info("  data shape: %s, trial_info rows: %d",
-                ds.data.shape, ds.trial_info.shape[0])
-    return ds
-
-
-def grab_data_for_pc_space(
-    input_array: np.ndarray,
-    input_indices: np.ndarray,
-    trial_info: pd.DataFrame,
-    conditions: tuple,
-    time_before_ms: int,
-    time_after_ms: int,
-    align_point: str = "start_time",
-) -> np.ndarray:
-    """Extract condition-averaged event-aligned data.
-
-    Returns shape (n_conditions, n_bins, n_channels).
-    """
-    pre_td = np.timedelta64(pd.Timedelta(time_before_ms, unit="ms"), "ns")
-    post_td = np.timedelta64(pd.Timedelta(time_after_ms, unit="ms"), "ns")
-    n_bins = int((time_after_ms + time_before_ms) / BIN_SIZE + 1)
-    n_channels = input_array.shape[1]
-    data = np.zeros((len(conditions), n_bins, n_channels), dtype=np.float64)
-
-    for cond_idx, condition in enumerate(conditions):
-        cond_trials = trial_info[
-            trial_info["trial_id_before_switch"] == condition
-        ]
-        count = 0
-        for row_idx in range(cond_trials.shape[0]):
-            align_time = np.timedelta64(
-                cond_trials.iloc[row_idx][align_point], "ns"
-            )
-            start_idx = np.searchsorted(
-                input_indices, align_time - pre_td, side="left"
-            )
-            end_idx = np.searchsorted(
-                input_indices, align_time + post_td, side="left"
-            ) + 1
-            data_slice = input_array[start_idx:end_idx]
-            if data_slice.shape != (n_bins, n_channels):
-                continue
-            data[cond_idx] += data_slice
-            count += 1
-        if count > 0:
-            data[cond_idx] /= count
-        else:
-            data[cond_idx] = np.nan
-
-    return data
-
-
-def prepare_dataset(ds):
-    """Filter trials (same as 04 script) and return trial_info + conditions."""
-    # Filter to minimum pokes per bout and switch threshold
-    ti = ds.trial_info.copy()
-    ti = ti[ti["pokes_before_switch"] >= MIN_POKES]
-    ti = ti[ti["trial_id_before_switch"] > SWITCH_THRESHOLD]
-    conditions = tuple(ti["trial_id_before_switch"].unique())
-    ti = ti.reset_index(drop=True)
-    return ti, conditions
-
 
 # ============================================================
 # Subspace definitions (same as 04 script)
@@ -325,7 +236,7 @@ ax_conv.legend(fontsize=11, framealpha=0.9)
 ax_conv.grid(True, alpha=0.3)
 ax_conv.set_xlim(left=0)
 fig_conv.tight_layout()
-save_fig(fig_conv, "01_convergence_comparison")
+nomad_utils.save_fig(fig_conv, "01_convergence_comparison", FIG_DIR)
 plt.close(fig_conv)
 
 
@@ -336,12 +247,12 @@ logger.info("=" * 60)
 logger.info("Loading merged datasets for PCA comparison")
 logger.info("=" * 60)
 
-ds_standard = load_merged_dataset(STANDARD_MERGED)
-ds_nomad = load_merged_dataset(NOMAD_MERGED)
+ds_standard = nomad_utils.load_merged_dataset(STANDARD_MERGED)
+ds_nomad = nomad_utils.load_merged_dataset(NOMAD_MERGED)
 
 # Prepare trial info for each
-ti_standard, conditions_standard = prepare_dataset(ds_standard)
-ti_nomad, conditions_nomad = prepare_dataset(ds_nomad)
+ti_standard, conditions_standard = nomad_utils.prepare_dataset(ds_standard, MIN_POKES, SWITCH_THRESHOLD)
+ti_nomad, conditions_nomad = nomad_utils.prepare_dataset(ds_nomad, MIN_POKES, SWITCH_THRESHOLD)
 
 # Use the intersection of conditions so comparisons are apples-to-apples
 shared_conditions = tuple(sorted(
@@ -388,10 +299,11 @@ for subdef in subspace_defs:
         ax = fig_traj.add_subplot(1, 2, model_idx + 1, projection="3d")
 
         # Fit PCA on condition-averaged data
-        fit_data = grab_data_for_pc_space(
+        fit_data = nomad_utils.grab_data_for_pc_space(
             rates, time_idx, trial_info, shared_conditions,
             time_before_ms=subdef["t_fit_before"],
             time_after_ms=subdef["t_fit_after"],
+            bin_size=BIN_SIZE,
             align_point=subdef["align"],
         )
 
@@ -399,7 +311,7 @@ for subdef in subspace_defs:
         valid_rows = ~np.isnan(pca_input).any(axis=1)
         pca_input_valid = pca_input[valid_rows]
 
-        scaler = CustomScaler(PC_PADDING)
+        scaler = nomad_utils.CustomScaler(PC_PADDING)
         scaled_input = scaler.fit_transform(pca_input_valid)
 
         pca = PCA(n_components=10, random_state=0)
@@ -411,10 +323,11 @@ for subdef in subspace_defs:
         ][subspace_name] = pca.explained_variance_ratio_
 
         # Project condition-averaged trajectories
-        proj_data = grab_data_for_pc_space(
+        proj_data = nomad_utils.grab_data_for_pc_space(
             rates, time_idx, trial_info, shared_conditions,
             time_before_ms=subdef["t_proj_before"],
             time_after_ms=subdef["t_proj_after"],
+            bin_size=BIN_SIZE,
             align_point=subdef["align"],
         )
 
@@ -467,7 +380,7 @@ for subdef in subspace_defs:
     fig_traj.subplots_adjust(top=0.85)
 
     safe_name = subspace_name.lower().replace(" ", "_").replace("-", "")
-    save_fig(fig_traj, f"02_{safe_name}_trajectory_comparison")
+    nomad_utils.save_fig(fig_traj, f"02_{safe_name}_trajectory_comparison", FIG_DIR)
     plt.close(fig_traj)
 
 
@@ -538,7 +451,7 @@ fig_spec.suptitle(
 )
 fig_spec.tight_layout()
 fig_spec.subplots_adjust(top=0.82)
-save_fig(fig_spec, "03_pc_spectrum_comparison")
+nomad_utils.save_fig(fig_spec, "03_pc_spectrum_comparison", FIG_DIR)
 plt.close(fig_spec)
 
 
