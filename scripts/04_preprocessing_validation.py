@@ -24,7 +24,6 @@ import os
 import pickle
 import sys
 from pathlib import Path
-from typing import Optional, Sequence
 
 import matplotlib
 
@@ -38,7 +37,6 @@ import numpy.core.multiarray
 import numpy.core.numeric
 import numpy.core.numerictypes
 import pandas as pd
-import scipy.signal as sig
 from matplotlib.collections import LineCollection
 from sklearn.decomposition import PCA
 
@@ -47,7 +45,8 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from configs.config import config, ss_analysis_config
 from configs.vis_config import get_subspace_vis
-from scripts.utils.analysis_utils import load_dataset
+from scripts.utils.analysis_utils import load_dataset, CustomScaler
+from scripts.utils import validation_utils
 
 
 # %% Logger
@@ -86,133 +85,11 @@ sys.modules["numpy._core.numerictypes"] = numpy.core.numerictypes
 
 
 # ============================================================
-# Helpers
-# ============================================================
-def save_fig(fig: plt.Figure, name: str) -> None:
-    """Save a figure as a PDF.
-
-    Parameters
-    ----------
-    fig : matplotlib.figure.Figure
-        Figure to save.
-    name : str
-        Filename without the ``.pdf`` extension.
-    """
-    output_path = FIG_DIR / f"{name}.pdf"
-    fig.savefig(output_path, dpi=300, bbox_inches="tight")
-    logger.info("Saved %s", output_path.name)
-
-
-class CustomScaler:
-    """Column-wise standardization with optional regularization."""
-
-    def __init__(self, epsilon: float = 0.0) -> None:
-        """Initialize the scaler.
-
-        Parameters
-        ----------
-        epsilon : float, default=0.0
-            Value added to each standard deviation to avoid division by zero.
-        """
-        self.mean: Optional[np.ndarray] = None
-        self.std: Optional[np.ndarray] = None
-        self.epsilon = epsilon
-
-    def fit_transform(self, data: np.ndarray) -> np.ndarray:
-        """Fit the scaler and transform the data.
-
-        Parameters
-        ----------
-        data : numpy.ndarray, shape (n_samples, n_features)
-            Input data.
-
-        Returns
-        -------
-        numpy.ndarray, shape (n_samples, n_features)
-            Standardized data.
-        """
-        self.mean = np.mean(data, axis=0)
-        self.std = np.std(data, axis=0)
-
-        return (data - self.mean) / (self.std + self.epsilon)
-
-    def transform(self, data: np.ndarray) -> np.ndarray:
-        """Transform data using previously fitted parameters.
-
-        Parameters
-        ----------
-        data : numpy.ndarray, shape (n_samples, n_features)
-            Input data.
-
-        Returns
-        -------
-        numpy.ndarray, shape (n_samples, n_features)
-            Standardized data.
-
-        Raises
-        ------
-        RuntimeError
-            If the scaler has not yet been fitted.
-        """
-        if self.mean is None or self.std is None:
-            raise RuntimeError("CustomScaler must be fitted before transform().")
-
-        return (data - self.mean) / (self.std + self.epsilon)
-
-
-def gaussian_smooth(
-    spikes_2d: np.ndarray,
-    gauss_width_ms: float,
-    bin_size_ms: float,
-) -> np.ndarray:
-    """Apply Gaussian smoothing along time independently for each channel.
-
-    Parameters
-    ----------
-    spikes_2d : numpy.ndarray, shape (n_time, n_channels)
-        Binned spike counts.
-    gauss_width_ms : float
-        Gaussian standard deviation in milliseconds.
-    bin_size_ms : float
-        Width of each time bin in milliseconds.
-
-    Returns
-    -------
-    numpy.ndarray, shape (n_time, n_channels)
-        Smoothed signals. Samples at the trailing filter boundary are NaN.
-    """
-    gauss_bin_std = gauss_width_ms / bin_size_ms
-    win_len = int(6 * gauss_bin_std)
-
-    if win_len < 1:
-        raise ValueError("Gaussian smoothing window must contain at least one bin.")
-
-    window = sig.gaussian(win_len, gauss_bin_std, sym=True)
-    window /= np.sum(window)
-
-    output = np.zeros_like(spikes_2d, dtype=np.float64)
-    shift_len = len(window) // 2
-
-    for channel_idx in range(spikes_2d.shape[1]):
-        filtered = sig.lfilter(
-            window,
-            1.0,
-            spikes_2d[:, channel_idx].astype(np.float64),
-        )
-
-        if shift_len == 0:
-            output[:, channel_idx] = filtered
-        else:
-            output[:, channel_idx] = np.concatenate(
-                [
-                    filtered[shift_len:],
-                    np.full(shift_len, np.nan),
-                ]
-            )
-
-    return output
-
-
+# Helpers: save_fig, gaussian_smooth, grab_data_for_pc_space,
+# pair_activity, and extract_trial_data now live in
+# scripts/utils/validation_utils.py; CustomScaler lives in
+# scripts/utils/analysis_utils.py (shared with scripts 03/05).
+# See DESIGN_RULES.md.
 # ============================================================
 # Load companion pickle
 # ============================================================
@@ -344,7 +221,7 @@ ax.set_xlabel("Unit index")
 ax.set_ylabel("Unit index")
 
 fig.tight_layout()
-save_fig(fig, "01a_xcorr_matrix")
+validation_utils.save_fig(fig, "01a_xcorr_matrix", FIG_DIR)
 plt.close(fig)
 
 
@@ -394,7 +271,7 @@ ax.set_ylabel("Count")
 ax.legend(fontsize=8)
 
 fig.tight_layout()
-save_fig(fig, "01b_xcorr_histogram")
+validation_utils.save_fig(fig, "01b_xcorr_histogram", FIG_DIR)
 plt.close(fig)
 
 
@@ -466,7 +343,7 @@ fig.suptitle(
 )
 
 fig.tight_layout()
-save_fig(fig, "01c_covariance_matrices")
+validation_utils.save_fig(fig, "01c_covariance_matrices", FIG_DIR)
 plt.close(fig)
 
 
@@ -728,7 +605,7 @@ fig.suptitle(
 plt.subplots_adjust(hspace=0.4)
 fig.tight_layout()
 
-save_fig(fig, "02a_boundary_timeseries")
+validation_utils.save_fig(fig, "02a_boundary_timeseries", FIG_DIR)
 plt.close(fig)
 
 
@@ -813,7 +690,7 @@ ax.set_title(
 ax.legend()
 
 fig.tight_layout()
-save_fig(fig, "02b_boundary_pca_trajectory")
+validation_utils.save_fig(fig, "02b_boundary_pca_trajectory", FIG_DIR)
 plt.close(fig)
 
 
@@ -854,129 +731,12 @@ dataset.trial_info = (
 )
 
 
-def grab_data_for_pc_space(
-    input_array: np.ndarray,
-    input_indices: np.ndarray,
-    time_before_ms: int,
-    time_after_ms: int,
-    align_point: str = "start_time",
-    conditions: Optional[Sequence[float]] = None,
-) -> np.ndarray:
-    """Extract condition-averaged event-aligned data.
-
-    Parameters
-    ----------
-    input_array : numpy.ndarray, shape (n_time, n_channels)
-        Continuous signal array.
-    input_indices : numpy.ndarray, shape (n_time,)
-        Timestamp corresponding to each row of ``input_array``.
-    time_before_ms : int
-        Time before the alignment point in milliseconds.
-    time_after_ms : int
-        Time after the alignment point in milliseconds.
-    align_point : str, default="start_time"
-        Column in ``dataset.trial_info`` containing alignment timestamps.
-    conditions : sequence of float, optional
-        Values of ``trial_id_before_switch`` to average separately.
-
-    Returns
-    -------
-    numpy.ndarray, shape (n_conditions, n_bins, n_channels)
-        Condition-averaged event-aligned signals.
-    """
-    if conditions is None:
-        conditions = pre_switch_conditions
-
-    if time_before_ms % BIN_SIZE != 0:
-        raise ValueError(
-            "time_before_ms must be divisible by BIN_SIZE."
-        )
-
-    if time_after_ms % BIN_SIZE != 0:
-        raise ValueError(
-            "time_after_ms must be divisible by BIN_SIZE."
-        )
-
-    trial_info = dataset.trial_info
-
-    pre_timedelta = np.timedelta64(
-        pd.Timedelta(time_before_ms, unit="ms"),
-        "ns",
-    )
-
-    post_timedelta = np.timedelta64(
-        pd.Timedelta(time_after_ms, unit="ms"),
-        "ns",
-    )
-
-    n_bins = int(
-        (time_after_ms + time_before_ms)
-        / BIN_SIZE
-        + 1
-    )
-
-    n_channels = input_array.shape[1]
-
-    data = np.zeros(
-        (
-            len(conditions),
-            n_bins,
-            n_channels,
-        ),
-        dtype=np.float64,
-    )
-
-    for condition_idx, condition in enumerate(conditions):
-        condition_trials = trial_info[
-            trial_info["trial_id_before_switch"]
-            == condition
-        ]
-
-        count = 0
-
-        for row_idx in range(condition_trials.shape[0]):
-            alignment_time = np.timedelta64(
-                condition_trials.iloc[row_idx][align_point],
-                "ns",
-            )
-
-            start_idx = np.searchsorted(
-                input_indices,
-                alignment_time - pre_timedelta,
-                side="left",
-            )
-
-            end_idx = (
-                np.searchsorted(
-                    input_indices,
-                    alignment_time + post_timedelta,
-                    side="left",
-                )
-                + 1
-            )
-
-            data_slice = input_array[start_idx:end_idx]
-
-            if data_slice.shape != (n_bins, n_channels):
-                continue
-
-            data[condition_idx] += data_slice
-            count += 1
-
-        if count > 0:
-            data[condition_idx] /= count
-        else:
-            data[condition_idx] = np.nan
-
-    return data
-
-
 # %% Build smoothed spike arrays at each threshold
 logger.info(
     "Building smoothed spike arrays at each threshold..."
 )
 
-orig_smooth = gaussian_smooth(
+orig_smooth = validation_utils.gaussian_smooth(
     orig_spikes,
     SPIKE_SMOOTH_WIDTH,
     BIN_SIZE,
@@ -1173,9 +933,11 @@ for subspace_definition in subspace_defs:
             projection="3d",
         )
 
-        fit_data = grab_data_for_pc_space(
+        fit_data = validation_utils.grab_data_for_pc_space(
             variant_array,
             merged_time[: variant_array.shape[0]],
+            dataset.trial_info,
+            BIN_SIZE,
             time_before_ms=(
                 subspace_definition[
                     "t_fit_before"
@@ -1189,6 +951,7 @@ for subspace_definition in subspace_defs:
             align_point=(
                 subspace_definition["align"]
             ),
+            conditions=pre_switch_conditions,
         )
 
         pca_input = fit_data.reshape(
@@ -1220,11 +983,13 @@ for subspace_definition in subspace_defs:
         )
 
         projection_data = (
-            grab_data_for_pc_space(
+            validation_utils.grab_data_for_pc_space(
                 variant_array,
                 merged_time[
                     : variant_array.shape[0]
                 ],
+                dataset.trial_info,
+                BIN_SIZE,
                 time_before_ms=(
                     subspace_definition[
                         "t_proj_before"
@@ -1240,6 +1005,7 @@ for subspace_definition in subspace_defs:
                         "align"
                     ]
                 ),
+                conditions=pre_switch_conditions,
             )
         )
 
@@ -1359,9 +1125,10 @@ for subspace_definition in subspace_defs:
         .replace("-", "")
     )
 
-    save_fig(
+    validation_utils.save_fig(
         fig,
         f"03_{safe_name}_threshold_comparison",
+        FIG_DIR,
     )
 
     plt.close(fig)
@@ -1385,11 +1152,13 @@ for subspace_definition in subspace_defs:
         ]
     )
 
-    fit_data_full = grab_data_for_pc_space(
+    fit_data_full = validation_utils.grab_data_for_pc_space(
         full_variant_array,
         merged_time[
             : full_variant_array.shape[0]
         ],
+        dataset.trial_info,
+        BIN_SIZE,
         time_before_ms=(
             subspace_definition[
                 "t_fit_before"
@@ -1403,6 +1172,7 @@ for subspace_definition in subspace_defs:
         align_point=(
             subspace_definition["align"]
         ),
+        conditions=pre_switch_conditions,
     )
 
     pca_input_full = fit_data_full.reshape(
@@ -1447,11 +1217,13 @@ for subspace_definition in subspace_defs:
             continue
 
         fit_data_variant = (
-            grab_data_for_pc_space(
+            validation_utils.grab_data_for_pc_space(
                 variant_array,
                 merged_time[
                     : variant_array.shape[0]
                 ],
+                dataset.trial_info,
+                BIN_SIZE,
                 time_before_ms=(
                     subspace_definition[
                         "t_fit_before"
@@ -1467,6 +1239,7 @@ for subspace_definition in subspace_defs:
                         "align"
                     ]
                 ),
+                conditions=pre_switch_conditions,
             )
         )
 
@@ -1803,9 +1576,10 @@ fig.suptitle(
 
 fig.tight_layout()
 
-save_fig(
+validation_utils.save_fig(
     fig,
     "03b_variance_explained_comparison",
+    FIG_DIR,
 )
 
 plt.close(fig)
@@ -1938,44 +1712,18 @@ ax.set_title(
 ax.legend()
 
 fig.tight_layout()
-save_fig(fig, "04a_rejection_curve")
+validation_utils.save_fig(fig, "04a_rejection_curve", FIG_DIR)
 plt.close(fig)
 
 
 # %% 4b: Raster plots for highly correlated pairs
-def pair_activity(
-    unit_1: int,
-    unit_2: int,
-) -> float:
-    """Calculate mean combined spike count for a pair.
-
-    Parameters
-    ----------
-    unit_1 : int
-        First unit index.
-    unit_2 : int
-        Second unit index.
-
-    Returns
-    -------
-    float
-        Mean combined spikes per bin.
-    """
-    return float(
-        (
-            orig_spikes[:, unit_1].sum()
-            + orig_spikes[:, unit_2].sum()
-        )
-        / orig_spikes.shape[0]
-    )
-
-
 above_01 = [
     pair_entry
     for pair_entry in companion["pair_xcorr"]
     if (
         pair_entry[1] > 0.1
-        and pair_activity(
+        and validation_utils.pair_activity(
+            orig_spikes,
             pair_entry[0][0],
             pair_entry[0][1],
         )
@@ -1995,7 +1743,8 @@ just_above_01_pairs = (
 active_pair_entries = [
     pair_entry
     for pair_entry in companion["pair_xcorr"]
-    if pair_activity(
+    if validation_utils.pair_activity(
+        orig_spikes,
         pair_entry[0][0],
         pair_entry[0][1],
     )
@@ -2149,7 +1898,7 @@ fig.suptitle(
 )
 
 fig.tight_layout()
-save_fig(fig, "04b_correlated_rasters")
+validation_utils.save_fig(fig, "04b_correlated_rasters", FIG_DIR)
 plt.close(fig)
 
 
@@ -2169,144 +1918,6 @@ mean_rates = (
 neuron_order = np.argsort(
     mean_rates
 )[::-1]
-
-
-def extract_trial_data(
-    signal_name: str,
-    align_col: str,
-    time_before_ms: int,
-    time_after_ms: int,
-    trial_mask: Optional[pd.Series] = None,
-) -> tuple:
-    """Extract event-aligned data for individual trials.
-
-    Parameters
-    ----------
-    signal_name : str
-        Signal group in ``dataset.data``.
-    align_col : str
-        Alignment timestamp column in ``dataset.trial_info``.
-    time_before_ms : int
-        Time before the alignment point in milliseconds.
-    time_after_ms : int
-        Time after the alignment point in milliseconds.
-    trial_mask : pandas.Series, optional
-        Boolean mask selecting trials.
-
-    Returns
-    -------
-    trials_data : numpy.ndarray, shape
-        (n_trials, n_bins, n_channels)
-        Extracted event-aligned signals.
-    valid_trials : list of int
-        Trial dataframe indices for successfully extracted trials.
-    """
-    if trial_mask is None:
-        trial_dataframe = (
-            dataset.trial_info
-        )
-    else:
-        trial_dataframe = (
-            dataset.trial_info[
-                trial_mask
-            ]
-        )
-
-    if signal_name == "spikes_smooth_100":
-        available_signal_names = (
-            dataset.data.columns
-            .get_level_values(0)
-        )
-
-        if (
-            "spikes_smooth_100"
-            in available_signal_names
-        ):
-            signal_values = (
-                dataset.data[
-                    "spikes_smooth_100"
-                ].values
-            )
-        else:
-            signal_values = orig_smooth
-    else:
-        signal_values = (
-            dataset.data[
-                signal_name
-            ].values
-        )
-
-    pre_timedelta = np.timedelta64(
-        pd.Timedelta(
-            time_before_ms,
-            unit="ms",
-        ),
-        "ns",
-    )
-
-    post_timedelta = np.timedelta64(
-        pd.Timedelta(
-            time_after_ms,
-            unit="ms",
-        ),
-        "ns",
-    )
-
-    n_bins = int(
-        (
-            time_before_ms
-            + time_after_ms
-        )
-        / BIN_SIZE
-        + 1
-    )
-
-    trials_data = []
-    valid_trials = []
-
-    for trial_idx, row in (
-        trial_dataframe.iterrows()
-    ):
-        alignment_time = np.timedelta64(
-            row[align_col],
-            "ns",
-        )
-
-        start_idx = np.searchsorted(
-            merged_time,
-            alignment_time - pre_timedelta,
-            side="left",
-        )
-
-        end_idx = (
-            np.searchsorted(
-                merged_time,
-                alignment_time
-                + post_timedelta,
-                side="left",
-            )
-            + 1
-        )
-
-        signal_slice = signal_values[
-            start_idx:end_idx
-        ]
-
-        if signal_slice.shape[0] != n_bins:
-            continue
-
-        trials_data.append(
-            signal_slice[:, neuron_order]
-        )
-
-        valid_trials.append(
-            trial_idx
-        )
-
-    return (
-        np.asarray(trials_data),
-        valid_trials,
-    )
 
 
 alignments = [
@@ -2375,12 +1986,17 @@ for alignment in alignments:
     )
 
     _, valid_trial_indices = (
-        extract_trial_data(
+        validation_utils.extract_trial_data(
+            dataset,
             "spikes",
             alignment["col"],
             alignment["before"],
             alignment["after"],
-            alignment["mask"],
+            BIN_SIZE,
+            merged_time,
+            neuron_order,
+            orig_smooth=orig_smooth,
+            trial_mask=alignment["mask"],
         )
     )
 
@@ -2445,12 +2061,17 @@ for alignment in alignments:
             signal_types,
         ):
             trial_data, _ = (
-                extract_trial_data(
+                validation_utils.extract_trial_data(
+                    dataset,
                     signal_key,
                     alignment["col"],
                     alignment["before"],
                     alignment["after"],
-                    trial_selection_mask,
+                    BIN_SIZE,
+                    merged_time,
+                    neuron_order,
+                    orig_smooth=orig_smooth,
+                    trial_mask=trial_selection_mask,
                 )
             )
 
@@ -2520,13 +2141,14 @@ for alignment in alignments:
 
         fig.tight_layout()
 
-        save_fig(
+        validation_utils.save_fig(
             fig,
             (
                 f"{alignment['file_prefix']}_"
                 f"singletrial_"
                 f"{trial_plot_idx + 1}"
             ),
+            FIG_DIR,
         )
 
         plt.close(fig)
@@ -2565,12 +2187,17 @@ for alignment in alignments:
         signal_types,
     ):
         trial_data, _ = (
-            extract_trial_data(
+            validation_utils.extract_trial_data(
+                dataset,
                 signal_key,
                 alignment["col"],
                 alignment["before"],
                 alignment["after"],
-                alignment["mask"],
+                BIN_SIZE,
+                merged_time,
+                neuron_order,
+                orig_smooth=orig_smooth,
+                trial_mask=alignment["mask"],
             )
         )
 
@@ -2642,9 +2269,10 @@ for alignment in alignments:
 
     fig.tight_layout()
 
-    save_fig(
+    validation_utils.save_fig(
         fig,
         f"{alignment['file_prefix']}_trial_avg",
+        FIG_DIR,
     )
 
     plt.close(fig)
