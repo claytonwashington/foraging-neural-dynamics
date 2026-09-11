@@ -85,12 +85,6 @@ sys.modules["numpy._core.numerictypes"] = numpy.core.numerictypes
 
 
 # ============================================================
-# Helpers: save_fig, gaussian_smooth, grab_data_for_pc_space,
-# pair_activity, and extract_trial_data now live in
-# scripts/utils/validation_utils.py; CustomScaler lives in
-# scripts/utils/analysis_utils.py (shared with scripts 03/05).
-# See DESIGN_RULES.md.
-# ============================================================
 # Load companion pickle
 # ============================================================
 companion_path = (

@@ -107,11 +107,6 @@ dataset.trial_info = dataset.trial_info.reset_index(drop=True)
 
 
 # %% Core function: extract condition-averaged or single-trial data
-# grab_data_for_PC_space now lives in scripts/utils/state_space_utils.py,
-# fully parameterized (dataset, BIN_SIZE, and all six condition-tuple
-# registries are explicit parameters there instead of closed-over globals --
-# see DESIGN_RULES.md). Bind those once here via functools.partial so every
-# call site below is completely unchanged from the original script.
 grab_data_for_PC_space = functools.partial(
     state_space_utils.grab_data_for_PC_space,
     dataset=dataset,
@@ -154,11 +149,6 @@ nav_patch_trajectories = grab_data_for_PC_space(
     df_to_slice, index_array, time_before_ms=0, time_after_ms=3000,
     align_point="start_time", conditions=patch_id_conditions,
 )
-
-
-# %% Custom scaler (avoids division-by-zero for constant channels)
-# CustomScaler now lives in scripts/utils/analysis_utils.py (shared with
-# scripts 04/05 -- see DESIGN_RULES.md), imported at the top of this file.
 
 
 # %% Reshape for PCA and fit
@@ -357,11 +347,6 @@ color_map_noswitch.update(reds_map_noswitch)
 color_map_noswitch.update(blues_map_noswitch)
 
 
-# %% eye_to_elev_azim and make_3d_plot now live in
-# scripts/utils/state_space_utils.py -- see DESIGN_RULES.md.
-
-
-
 # %% Choose color map based on PLOT_ALL_TRIALS
 cm = color_map_orig if PLOT_ALL_TRIALS else color_map
 
@@ -479,11 +464,6 @@ _fig, _ = state_space_utils.make_3d_plot(
 # ===========================================================================
 # SINGLE-TRIAL OUTCOME EFFECTS ANALYSIS
 # ===========================================================================
-
-
-# single_trial_outcome_space now lives in scripts/utils/state_space_utils.py
-# -- unused in this script's cell flow (kept there for ad-hoc interactive
-# bout-level exploration, matching how it existed here). See DESIGN_RULES.md.
 
 
 # %% All single trials in pre-move PC space (outcome effects analysis)

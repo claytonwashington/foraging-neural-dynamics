@@ -1,3 +1,4 @@
+# %%
 """Script 00: Build xcorr companion pkl from NWB
 
 Loads the original NWB file, filters to wake epochs (same as Step 1),

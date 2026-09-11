@@ -30,7 +30,7 @@ config = {
     # merged-dataset filename tag: "{rat}_{run_date}_{run_idx}_full_merged_output.pkl"
     # (see configs/paths.py). Defaults below match the public demo dataset.
     "experiment_name": "wilbur20210408_wake",
-    "run_date": "210408",                        # Date tag of your LFADS run (format: YYMMDD)
+    "run_date": "250225",                        # Date tag of your LFADS run (format: YYMMDD)
     "run_idx": "0",                              # Run index (usually 0)
     "xcorr_threshold": 0.1,                      # Cross-correlation threshold for channel rejection
     "bin_size": 10,                               # Bin width in ms

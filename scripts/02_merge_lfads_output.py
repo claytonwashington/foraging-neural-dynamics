@@ -64,11 +64,7 @@ os.makedirs(merged_dataset_save_dir, exist_ok=True)
 cache_dataset = str(paths.cache_dataset_path(config))
 tf2_torch_file = str(paths.chopped_h5_path(config))
 interface_path = str(paths.interface_path(config))
-# Canonical convention, matches every real merged-dataset file on disk and
-# the public Dropbox demo artifact (see DESIGN_RULES.md) -- previously this
-# wrote "{experiment_name}_full_merged_output.pkl", which load_dataset()'s
-# reader never actually looked for as its primary path, and which no file on
-# disk has ever used.
+
 full_merge_save_path = str(paths.merged_dataset_path(config))
 lfads_torch_outputs_path = os.path.join(
     BEST_MODEL_DIR, "lfads_output_{}.h5".format(DATASET_STR.split(".")[0])

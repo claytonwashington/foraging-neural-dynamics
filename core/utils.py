@@ -1,6 +1,4 @@
 """Utility functions for parallel processing and recursive attribute access.
-
-Originally from snel_toolkit.utils. Extracted for standalone use.
 """
 
 import functools
