@@ -28,6 +28,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from configs.config import config, merge_config
+from configs import paths
 from scripts.utils.data_proc_utils import (
     get_train_valid_inds,
     combine_train_valid_outputs,
@@ -49,41 +50,22 @@ logger.addHandler(handler)
 # Path setup
 # ============================================================
 base_dir = config["base_dir"]
-rat_name = config["experiment_name"].split("_")[0][:-8]
+rat_name = paths.rat_name_from_experiment(config["experiment_name"])
 
-PROJECT_STR = f"{rat_name}_{config['run_idx']}"
-DATASET_STR = "TORCH_{}_chopped_{}xcorr_{}ms".format(
-    config["experiment_name"], config["xcorr_threshold"], config["bin_size"]
-)
-RUN_TAG = config["run_date"] + f"_{rat_name}_PBT"
-RUN_DIR = Path(config["run_dir"]) / PROJECT_STR / DATASET_STR / RUN_TAG
+DATASET_STR = paths.dataset_str(config)
+RUN_DIR = paths.run_dir(config)
 BEST_MODEL_DIR = RUN_DIR / "best_model"
 
-nwb_path = os.path.join(base_dir, "NWB", config["experiment_name"] + ".nwb")
-dataset_save_dir = os.path.join(base_dir, "datasets")
-merged_dataset_save_dir = os.path.join(base_dir, "merged_datasets")
+nwb_path = str(paths.nwb_path(config))
+dataset_save_dir = str(paths.dataset_dir(config))
+merged_dataset_save_dir = str(paths.merged_dataset_dir(config))
 os.makedirs(merged_dataset_save_dir, exist_ok=True)
 
-cache_dataset = os.path.join(
-    dataset_save_dir,
-    config["experiment_name"]
-    + "_dataset_{}xcorr_{}ms.pkl".format(config["xcorr_threshold"], config["bin_size"]),
-)
-path_modifier_h5 = config["experiment_name"] + "_chopped_{}xcorr_{}ms.h5".format(
-    config["xcorr_threshold"], config["bin_size"]
-)
-tf2_torch_file = os.path.join(dataset_save_dir, path_modifier_h5)
-interface_path = os.path.join(
-    dataset_save_dir,
-    config["experiment_name"]
-    + "_interface_{}xcorr_{}ms.pkl".format(
-        config["xcorr_threshold"], config["bin_size"]
-    ),
-)
-full_merge_save_path = os.path.join(
-    merged_dataset_save_dir,
-    "{}_full_merged_output.pkl".format(config["experiment_name"]),
-)
+cache_dataset = str(paths.cache_dataset_path(config))
+tf2_torch_file = str(paths.chopped_h5_path(config))
+interface_path = str(paths.interface_path(config))
+
+full_merge_save_path = str(paths.merged_dataset_path(config))
 lfads_torch_outputs_path = os.path.join(
     BEST_MODEL_DIR, "lfads_output_{}.h5".format(DATASET_STR.split(".")[0])
 )

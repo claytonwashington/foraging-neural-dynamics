@@ -1,6 +1,9 @@
 """Configuration for the foraging neural dynamics analysis pipeline.
 
 Update the paths below to match your local setup before running scripts.
+The ``config`` dict's defaults below already match the public demo dataset
+(see README's "Demo" section) -- for the Quick Start demo, BASE_DIR is the
+only thing you need to change.
 """
 
 # ============================================================
@@ -8,7 +11,7 @@ Update the paths below to match your local setup before running scripts.
 # ============================================================
 
 # TODO: Update to your local data directory (containing NWB/, datasets/, merged_datasets/)
-BASE_DIR = "/path/to/your/data" 
+BASE_DIR = "/path/to/your/data"
 
 # TODO: Update to the directory one level above your lfads-torch clone
 # e.g., if lfads-torch is at /home/user/lfads-torch/, set to /home/user
@@ -22,11 +25,16 @@ RUN_DIR = "/path/to/your/runs"
 # ============================================================
 
 config = {
-    "experiment_name": "wilbur_210408",   # Experiment identifier (must match your NWB/merged dataset filename)
-    "run_date": "250907",                        # Update to the date tag of your LFADS run (format: YYMMDD)
+    # experiment_name must match your NWB/merged-dataset filename, e.g. for
+    # NWB file "{experiment_name}.nwb". run_date/run_idx must match the
+    # merged-dataset filename tag: "{rat}_{run_date}_{run_idx}_full_merged_output.pkl"
+    # (see configs/paths.py). Defaults below match the public demo dataset.
+    "experiment_name": "wilbur20210408_wake",
+    "run_date": "250225",                        # Date tag of your LFADS run (format: YYMMDD)
     "run_idx": "0",                              # Run index (usually 0)
     "xcorr_threshold": 0.1,                      # Cross-correlation threshold for channel rejection
     "bin_size": 10,                               # Bin width in ms
+    "valid_block": 1,                            # 1 = standard, 10 = NoMAD-style contiguous val blocks
     "base_dir": BASE_DIR,
     "lfads_torch_prefix": LFADS_TORCH_PREFIX,
     "run_dir": RUN_DIR,

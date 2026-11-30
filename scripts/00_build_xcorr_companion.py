@@ -1,3 +1,4 @@
+# %%
 """Script 00: Build xcorr companion pkl from NWB
 
 Loads the original NWB file, filters to wake epochs (same as Step 1),
@@ -30,6 +31,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from core.nwb_dataset import NWBDataset
 from configs.config import config
+from configs import paths
 
 # ============================================================
 # Setup logging
@@ -49,14 +51,11 @@ BIN_SIZE = config["bin_size"]
 THRESHOLDS = [0.1, 0.2, 0.3]  # xcorr thresholds to compute rejection masks for
 
 base_dir = config["base_dir"]
-nwb_path = os.path.join(base_dir, "NWB", config["experiment_name"] + ".nwb")
-save_dir = os.path.join(base_dir, "datasets")
+nwb_path = str(paths.nwb_path(config))
+save_dir = str(paths.dataset_dir(config))
 os.makedirs(save_dir, exist_ok=True)
 
-companion_save_path = os.path.join(
-    save_dir,
-    f"{config['experiment_name']}_xcorr_companion.pkl",
-)
+companion_save_path = str(paths.xcorr_companion_path(config))
 
 # ============================================================
 # Step 1: Load NWB (same as 01_nwb_to_lfads_input.py)

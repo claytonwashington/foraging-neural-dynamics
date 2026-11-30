@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the associated paper (details below to be finalized on publication) and/or this repository."
+title: "Foraging Neural Dynamics"
+authors:
+  - family-names: Sun
+    given-names: Xulu
+  - family-names: Frank
+    given-names: Loren
+type: software
+url: "https://github.com/claytonwashington/foraging-neural-dynamics"
+license: MIT
+preferred-citation:
+  type: article
+  title: "TODO: fill in the manuscript title on acceptance"
+  authors:
+    - family-names: Sun
+      given-names: Xulu
+    - family-names: Frank
+      given-names: Loren
+  journal: "TODO: fill in on acceptance"
+  year: 2026
+  doi: "TODO: fill in on acceptance"

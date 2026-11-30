@@ -28,6 +28,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from core.nwb_dataset import NWBDataset
 from core.lfads_interface import LFADSInterface
 from configs.config import config
+from configs import paths
 
 # ============================================================
 # Setup logging
@@ -48,8 +49,8 @@ XCORR_THRESHOLD = config["xcorr_threshold"]
 
 base_dir = config["base_dir"]
 lfads_torch_prefix = config["lfads_torch_prefix"]
-nwb_path = os.path.join(base_dir, "NWB", config["experiment_name"] + ".nwb")
-dataset_save_dir = os.path.join(base_dir, "datasets")
+nwb_path = str(paths.nwb_path(config))
+dataset_save_dir = str(paths.dataset_dir(config))
 os.makedirs(dataset_save_dir, exist_ok=True)
 
 # ============================================================
@@ -120,20 +121,14 @@ interface = LFADSInterface(
 )
 
 chop_df = dataset.data.copy()
-save_path_chop = os.path.join(
-    dataset_save_dir,
-    config["experiment_name"]
-    + "_chopped_{}xcorr_{}ms.h5".format(XCORR_THRESHOLD, BIN_SIZE),
-)
+save_path_chop = str(paths.chopped_h5_path(config))
 interface.chop_and_save(chop_df, save_path_chop, overwrite=True)
 
 # ============================================================
 # Step 5: Convert to lfads-torch format
 # ============================================================
-path_modifier_h5 = config["experiment_name"] + "_chopped_{}xcorr_{}ms.h5".format(
-    XCORR_THRESHOLD, BIN_SIZE
-)
-tf2_torch_file = os.path.join(dataset_save_dir, path_modifier_h5)
+path_modifier_h5 = os.path.basename(save_path_chop)
+tf2_torch_file = save_path_chop
 
 with h5py.File(tf2_torch_file, "r") as h5_in:
     train_encod_data = h5_in["train_data"][:]
@@ -162,21 +157,13 @@ with h5py.File(torch_output_path, "w") as h5f:
 # ============================================================
 # Step 6: Save dataset and interface for merging step
 # ============================================================
-dataset_model_save_path = os.path.join(
-    dataset_save_dir,
-    config["experiment_name"]
-    + "_dataset_{}xcorr_{}ms.pkl".format(XCORR_THRESHOLD, BIN_SIZE),
-)
+dataset_model_save_path = str(paths.cache_dataset_path(config))
 with open(dataset_model_save_path, "wb") as outf:
     logger.info(f"Dataset saved to {dataset_model_save_path}")
     dill.settings["recurse"] = True
     dill.dump(dataset, outf, protocol=4)
 
-interface_path = os.path.join(
-    dataset_save_dir,
-    config["experiment_name"]
-    + "_interface_{}xcorr_{}ms.pkl".format(XCORR_THRESHOLD, BIN_SIZE),
-)
+interface_path = str(paths.interface_path(config))
 with open(interface_path, "wb") as rfile:
     logger.info(f"Interface saved to {interface_path}")
     pickle.dump(interface, rfile)
